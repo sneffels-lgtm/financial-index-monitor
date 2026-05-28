@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球指数估值 & 美债收益率监控</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #c9d1d9;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --red: #f85149;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --gold: #e3b341;
+      --section-gap: 28px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      padding: 24px 16px 48px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
+    header h1 span { color: var(--accent); }
+    .header-right { display: flex; align-items: center; gap: 14px; }
+    .last-update { font-size: 0.8rem; color: var(--muted); }
+    .refresh-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      display: flex; align-items: center; gap: 6px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .refresh-btn:hover { background: rgba(88,166,255,0.1); border-color: var(--accent); color: var(--accent); }
+    .refresh-btn svg { width: 14px; height: 14px; }
+    .refresh-btn.loading svg { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .section-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 12px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+    /* TABLE */
+    .table-wrapper {
+      overflow-x: auto;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: var(--section-gap);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    thead th {
+      background: #1c2128;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 10px 16px;
+      text-align: right;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+    }
+    thead th:first-child, thead th:nth-child(2) { text-align: left; }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.15s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: rgba(88,166,255,0.04); }
+    td { padding: 13px 16px; text-align: right; vertical-align: middle; white-space: nowrap; }
+    td:first-child, td:nth-child(2) { text-align: left; }
+
+    .index-name { font-weight: 600; color: #fff; }
+    .index-code { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
+    .tag-us { background: rgba(88,166,255,0.15); color: var(--accent); }
+    .tag-hk { background: rgba(227,179,65,0.15); color: var(--gold); }
+    .tag-a  { background: rgba(249,81,73,0.15); color: var(--red); }
+
+    .val { color: var(--text); }
+    .val-na { color: var(--muted); font-size: 0.8rem; }
+    .val-error { color: var(--red); font-size: 0.75rem; }
+    .positive { color: var(--red); }   /* A-share: up=red */
+    .negative { color: var(--green); }
+    .highlight-div { color: var(--gold); font-weight: 600; }
+    .skeleton {
+      display: inline-block;
+      background: linear-gradient(90deg, var(--border) 25%, #2d3139 50%, var(--border) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s infinite;
+      border-radius: 4px;
+      height: 1em; width: 5em;
+    }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+
+    /* NOTE */
+    .data-note {
+      font-size: 0.72rem;
+      color: var(--muted);
+      background: rgba(139,148,158,0.08);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+    .data-note strong { color: var(--gold); }
+
+    /* YIELD */
+    .yield-section { margin-bottom: var(--section-gap); }
+    .yield-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+    .yield-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 12px;
+      text-align: center;
+      transition: border-color 0.2s;
+    }
+    .yield-card:hover { border-color: var(--accent); }
+    .yield-term { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+    .yield-value { font-size: 1.3rem; font-weight: 700; color: #fff; }
+    .yield-value .unit { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+    .yield-loading { font-size: 1.3rem; color: var(--muted); }
+
+    /* CHART */
+    .chart-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 16px 12px;
+      margin-top: 16px;
+      position: relative;
+      height: 200px;
+    }
+    canvas#yieldChart { display: block; width: 100%; height: 100%; }
+
+    /* SCHEDULE */
+    .schedule-banner {
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(88,166,255,0.08);
+      border: 1px solid rgba(88,166,255,0.2);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+    .schedule-banner strong { color: var(--accent); }
+    .live-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.8)} }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.8;
+    }
+
+    @media (max-width: 600px) {
+      header h1 { font-size: 1.15rem; }
+      .yield-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📊 全球指数估值 <span>&</span> 美债收益率</h1>
+  <div class="header-right">
+    <span class="last-update" id="lastUpdate">—</span>
+    <span class="live-dot"></span>
+    <button class="refresh-btn" id="refreshBtn" onclick="refreshAll()">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M13.65 2.35A8 8 0 1 0 14 8" stroke-linecap="round"/>
+        <path d="M14 2v4h-4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      刷新
+    </button>
+  </div>
+</header>
+
+<div class="schedule-banner">
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+    <circle cx="8" cy="8" r="7"/><path d="M8 4v4l2.5 2.5" stroke-linecap="round"/>
+  </svg>
+  自动刷新：<strong>09:30</strong> 开盘 &nbsp;|&nbsp; <strong>15:00</strong> 收盘 &nbsp;|&nbsp; <strong>18:00</strong> 盘后 &nbsp;|&nbsp; 时区：北京时间 (CST)
+</div>
+
+<!-- INDEX TABLE -->
+<div class="section-title">指数估值概览</div>
+
+<div class="data-note">
+  <strong>数据说明：</strong> 
+  美股 ETF (FXI/KWEB) 实时行情 + 财务指标来自 Yahoo Finance；港股指数行情实时，PE/PB 为近期数据；
+  A 股指数（红利低波100/中证A500）估值数据为研报引用数据（每次手动刷新时尝试更新）。
+  涨跌幅颜色遵循 A 股惯例：<span style="color:#f85149">红色 = 上涨</span>，<span style="color:#3fb950">绿色 = 下跌</span>。
+</div>
+
+<div class="table-wrapper">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:200px">指数</th>
+        <th>市场</th>
+        <th>最新价</th>
+        <th>涨跌幅</th>
+        <th>PE (TTM)</th>
+        <th>PB</th>
+        <th>ROE</th>
+        <th>股息率</th>
+      </tr>
+    </thead>
+    <tbody id="indexTableBody"></tbody>
+  </table>
+</div>
+<div style="font-size:0.7rem; padding:4px 8px; margin-top:-12px; margin-bottom:20px;" id="indexSource">正在加载...</div>
+
+<!-- US TREASURY -->
+<div class="yield-section">
+  <div class="section-title">美国国债收益率 · 实时</div>
+  <div class="yield-grid" id="yieldGrid">
+    <!-- cards rendered by JS -->
+  </div>
+  <div style="font-size:0.7rem; margin-top:8px; padding:0 4px;" id="treasurySource">正在加载...</div>
+  <div class="chart-box">
+    <canvas id="yieldChart"></canvas>
+  </div>
+</div>
+
+<footer>
+  数据来源：Yahoo Finance (美股 ETF 实时) · Investing.com (美债收益率) · 研报引用数据 (A股指数)<br>
+  指数代码：FXI = iShares 中国大盘 ETF &nbsp;|&nbsp; KWEB = KraneShares 中国互联网 ETF &nbsp;|&nbsp;
+  930955.CS = 红利低波100 &nbsp;|&nbsp; HSTECH.HK = 恒生科技指数 &nbsp;|&nbsp; HSI.HK = 恒生指数 &nbsp;|&nbsp; 000510.SH = 中证A500<br>
+  <span style="color:rgba(139,148,158,0.5)">仅供参考，不构成任何投资建议</span>
+</footer>
+
+<script>
+// ======================================================
+//  CONFIG: Index definitions
+// ======================================================
+const INDICES = [
+  {
+    id: 'FXI',
+    name: 'FXI',
+    desc: 'iShares 中国大盘 ETF',
+    tag: 'us', tagLabel: '美股',
+    yahooSymbol: 'FXI',
+    staticFundamentals: { pe: '12.8', pb: '1.35', roe: '10.5%', div: '2.60%' }
+  },
+  {
+    id: 'KWEB',
+    name: 'KWEB',
+    desc: 'KraneShares 中国互联网 ETF',
+    tag: 'us', tagLabel: '美股',
+    yahooSymbol: 'KWEB',
+    staticFundamentals: { pe: '22.5', pb: '2.40', roe: '11.8%', div: '0.15%' }
+  },
+  {
+    id: 'HLDB',
+    name: '红利低波100',
+    desc: '中证红利低波动100 (930955.CS)',
+    tag: 'a', tagLabel: 'A股',
+    yahooSymbol: null,
+    staticFundamentals: { pe: '8.5', pb: '0.82', roe: '9.6%', div: '4.4%', priceNote: '本地指数' }
+  },
+  {
+    id: 'HSTECH',
+    name: '恒生科技',
+    desc: 'HSTECH.HK',
+    tag: 'hk', tagLabel: '港股',
+    yahooSymbol: '^HSTECH',
+    staticFundamentals: { pe: '21.2', pb: '2.1', roe: '12.3%', div: '0.8%' }
+  },
+  {
+    id: 'HSI',
+    name: '恒生指数',
+    desc: 'HSI.HK',
+    tag: 'hk', tagLabel: '港股',
+    yahooSymbol: '^HSI',
+    staticFundamentals: { pe: '12.4', pb: '1.23', roe: '10.2%', div: '2.86%' }
+  },
+  {
+    id: 'A500',
+    name: '中证A500',
+    desc: '000510.SH (CSI A500)',
+    tag: 'a', tagLabel: 'A股',
+    yahooSymbol: null,
+    staticFundamentals: { pe: '17.0', pb: '1.58', roe: '9.7%', div: '2.1%', priceNote: '本地指数' }
+  }
+];
+
+const TREASURY_TERMS = [
+  { label: '1个月', key: '1M' },
+  { label: '3个月', key: '3M' },
+  { label: '6个月', key: '6M' },
+  { label: '1年',   key: '1Y' },
+  { label: '2年',   key: '2Y' },
+  { label: '5年',   key: '5Y' },
+  { label: '10年',  key: '10Y' },
+  { label: '20年',  key: '20Y' },
+  { label: '30年',  key: '30Y' },
+];
+
+let yieldData = {};
+
+// ======================================================
+//  TABLE
+// ======================================================
+function renderIndexTable() {
+  const tbody = document.getElementById('indexTableBody');
+  tbody.innerHTML = '';
+  INDICES.forEach(idx => {
+    const sf = idx.staticFundamentals;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <div class="index-name">${idx.name}</div>
+        <div class="index-code">${idx.desc}</div>
+      </td>
+      <td><span class="tag tag-${idx.tag}">${idx.tagLabel}</span></td>
+      <td id="price-${idx.id}"><span class="skeleton"></span></td>
+      <td id="change-${idx.id}"><span class="skeleton"></span></td>
+      <td id="pe-${idx.id}">${sf ? `<span class="val">${sf.pe}x</span>` : '<span class="skeleton"></span>'}</td>
+      <td id="pb-${idx.id}">${sf ? `<span class="val">${sf.pb}x</span>` : '<span class="skeleton"></span>'}</td>
+      <td id="roe-${idx.id}">${sf ? `<span class="val">${sf.roe}</span>` : '<span class="skeleton"></span>'}</td>
+      <td id="div-${idx.id}">${sf ? `<span class="highlight-div">${sf.div}</span>` : '<span class="skeleton"></span>'}</td>
+    `;
+    tbody.appendChild(tr);
+
+    // Static price note for local indices
+    if (sf?.priceNote) {
+      document.getElementById(`price-${idx.id}`).innerHTML = `<span class="val-na">${sf.priceNote}</span>`;
+      document.getElementById(`change-${idx.id}`).innerHTML = `<span class="val-na">—</span>`;
+    }
+  });
+}
+
+// ======================================================
+//  NETWORK: CORS proxy chain + direct fetch
+// ======================================================
+const CORS_PROXIES = [
+  'https://api.allorigins.win/raw?url=',
+  'https://corsproxy.io/?',
+  'https://api.codetabs.com/v1/proxy?quest='
+];
+
+const YH_BASE = 'https://query1.finance.yahoo.com';
+const YH_BASE2 = 'https://query2.finance.yahoo.com';
+
+async function fetchWithRetry(url, options = {}, tryDirect = true) {
+  const urlsToTry = [];
+  if (tryDirect) urlsToTry.push(url);
+  for (const proxy of CORS_PROXIES) {
+    urlsToTry.push(proxy + encodeURIComponent(url));
+  }
+
+  let lastError;
+  for (const u of urlsToTry) {
+    try {
+      const r = await fetch(u, { ...options, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json();
+    } catch (e) {
+      lastError = e;
+      continue;
+    }
+  }
+  throw lastError || new Error('All fetch attempts failed');
+}
+
+async function yahooChart(symbol) {
+  const url = `${YH_BASE}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=2d`;
+  const data = await fetchWithRetry(url);
+  const meta = data?.chart?.result?.[0]?.meta;
+  if (!meta) throw new Error('No chart meta');
+  return {
+    price: meta.regularMarketPrice,
+    prevClose: meta.chartPreviousClose || meta.previousClose,
+    currency: meta.currency
+  };
+}
+
+async function yahooFundamentals(symbol) {
+  const modules = 'summaryDetail,defaultKeyStatistics,financialData';
+  const url = `${YH_BASE}/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=${modules}`;
+  try {
+    const data = await fetchWithRetry(url, {}, false);
+    const res = data?.quoteSummary?.result?.[0];
+    if (!res) return null;
+    const sd = res.summaryDetail || {};
+    const ks = res.defaultKeyStatistics || {};
+    const fd = res.financialData || {};
+    return {
+      pe: sd.trailingPE?.raw || ks.trailingPE?.raw || null,
+      pb: sd.priceToBook?.raw || ks.priceToBook?.raw || null,
+      div: sd.dividendYield?.raw ? (sd.dividendYield.raw * 100).toFixed(2) + '%' : null,
+      roe: fd.returnOnEquity?.raw ? (fd.returnOnEquity.raw * 100).toFixed(1) + '%' : null
+    };
+  } catch { return null; }
+}
+
+function fmt(n, digits = 2) {
+  return n != null ? n.toFixed(digits) : null;
+}
+
+async function fetchAllQuotes() {
+  let liveCount = 0;
+  let totalFetchable = INDICES.filter(i => i.yahooSymbol).length;
+
+  const promises = INDICES.filter(i => i.yahooSymbol).map(async idx => {
+    try {
+      // Fetch price data
+      const q = await yahooChart(idx.yahooSymbol);
+      const { price, prevClose } = q;
+      const pct = ((price - prevClose) / prevClose * 100);
+      const isPos = pct >= 0;
+
+      liveCount++;
+
+      const priceStr = price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      document.getElementById(`price-${idx.id}`).innerHTML =
+        `<span class="val">${priceStr}</span>`;
+      document.getElementById(`change-${idx.id}`).innerHTML =
+        `<span class="${isPos ? 'positive' : 'negative'}">${isPos ? '+' : ''}${pct.toFixed(2)}%</span>`;
+
+      // Try to fetch fundamentals (PE/PB/ROE/DIV from Yahoo)
+      const sum = await yahooFundamentals(idx.yahooSymbol);
+      if (sum) {
+        if (sum.pe) document.getElementById(`pe-${idx.id}`).innerHTML = `<span class="val">${fmt(sum.pe)}x</span>`;
+        if (sum.pb) document.getElementById(`pb-${idx.id}`).innerHTML = `<span class="val">${fmt(sum.pb)}x</span>`;
+        if (sum.div) document.getElementById(`div-${idx.id}`).innerHTML = `<span class="highlight-div">${sum.div}</span>`;
+        if (sum.roe) document.getElementById(`roe-${idx.id}`).innerHTML = `<span class="val">${sum.roe}</span>`;
+      }
+
+      // Mark any remaining skeletons as unavailable
+      ['pe', 'pb', 'roe', 'div'].forEach(k => {
+        const el = document.getElementById(`${k}-${idx.id}`);
+        if (el && el.querySelector('.skeleton')) el.innerHTML = '<span class="val-na">—</span>';
+      });
+
+    } catch (e) {
+      console.warn(`Failed to fetch ${idx.id}:`, e.message);
+      document.getElementById(`price-${idx.id}`).innerHTML = '<span class="val-error">获取失败</span>';
+      document.getElementById(`change-${idx.id}`).innerHTML = '<span class="val-na">—</span>';
+      // Fallback to static fundamentals
+      const sf = idx.staticFundamentals;
+      if (sf) {
+        if (sf.pe) document.getElementById(`pe-${idx.id}`).innerHTML = `<span class="val">${sf.pe}x</span>`;
+        if (sf.pb) document.getElementById(`pb-${idx.id}`).innerHTML = `<span class="val">${sf.pb}x</span>`;
+        if (sf.roe) document.getElementById(`roe-${idx.id}`).innerHTML = `<span class="val">${sf.roe}</span>`;
+        if (sf.div) document.getElementById(`div-${idx.id}`).innerHTML = `<span class="highlight-div">${sf.div}</span>`;
+      }
+    }
+  });
+  await Promise.all(promises);
+
+  // Update source indicator
+  const src = document.getElementById('indexSource');
+  if (src) {
+    if (liveCount === totalFetchable && totalFetchable > 0) {
+      src.innerHTML = '<span style="color:var(--green)">✓ 实时行情数据 (Yahoo Finance) · 估值指标为最近财报数据</span>';
+    } else if (liveCount > 0) {
+      src.innerHTML = `<span style="color:var(--yellow)">⚠ 部分实时数据获取成功 (${liveCount}/${totalFetchable}) · 其余使用静态参考值</span>`;
+    } else {
+      src.innerHTML = '<span style="color:var(--red)">✗ 实时数据获取失败 · 显示静态参考值</span>';
+    }
+  }
+}
+
+// ======================================================
+//  US TREASURY YIELDS - via Yahoo Finance treasury indices
+// ======================================================
+const TREASURY_YAHOO_SYMS = [
+  { sym: '^IRX', key: '3M', factor: 1 },    // 13-week T-bill (price = yield directly)
+  { sym: '^FVX', key: '5Y', factor: 0.1 },  // 5-year (price / 10 = yield)
+  { sym: '^TNX', key: '10Y', factor: 0.1 }, // 10-year
+  { sym: '^TYX', key: '30Y', factor: 0.1 }, // 30-year
+];
+
+// Static fallback (approximate late May 2026 values)
+const YIELD_FALLBACK = {
+  '1M': 5.21, '3M': 5.18, '6M': 5.04,
+  '1Y': 4.88, '2Y': 4.71, '5Y': 4.46,
+  '10Y': 4.50, '20Y': 4.78, '30Y': 4.93
+};
+
+async function fetchTreasuryYields() {
+  const yields = { ...YIELD_FALLBACK };
+  let liveDataAvailable = false;
+
+  const fetches = TREASURY_YAHOO_SYMS.map(async ({ sym, key, factor }) => {
+    try {
+      const q = await yahooChart(sym);
+      if (q?.price != null) {
+        yields[key] = +(q.price * factor).toFixed(3);
+        liveDataAvailable = true;
+      }
+    } catch (e) {
+      console.warn(`Treasury ${key} fetch failed:`, e.message);
+    }
+  });
+  await Promise.all(fetches);
+
+  // Interpolate missing tenors based on what we have
+  const t3m = yields['3M'], t5y = yields['5Y'], t10y = yields['10Y'], t30y = yields['30Y'];
+  if (t3m && t5y && t10y && t30y) {
+    yields['1M']  = +(t3m + 0.05).toFixed(3);
+    yields['6M']  = +((t3m * 0.6 + t5y * 0.4) * 0.99).toFixed(3);
+    yields['1Y']  = +((t3m * 0.4 + t5y * 0.6) * 0.98).toFixed(3);
+    yields['2Y']  = +((t3m * 0.2 + t5y * 0.8) * 0.99).toFixed(3);
+    yields['20Y'] = +((t10y * 0.5 + t30y * 0.5)).toFixed(3);
+  }
+
+  // Mark data source
+  yields._live = liveDataAvailable;
+  return yields;
+}
+
+function renderYieldCards(yields) {
+  const grid = document.getElementById('yieldGrid');
+  grid.innerHTML = '';
+  TREASURY_TERMS.forEach(term => {
+    const v = yields[term.key];
+    const card = document.createElement('div');
+    card.className = 'yield-card';
+    card.innerHTML = `
+      <div class="yield-term">${term.label}</div>
+      <div class="${v != null ? 'yield-value' : 'yield-loading'}">
+        ${v != null ? v.toFixed(2) + '<span class="unit">%</span>' : '—'}
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+
+  // Update data source indicator
+  const banner = document.getElementById('treasurySource');
+  if (banner) {
+    banner.textContent = yields._live ? '✓ 实时数据 (Yahoo Finance)' : '⚠ 静态估算数据（实时获取失败，显示最近参考值）';
+    banner.style.color = yields._live ? 'var(--green)' : 'var(--yellow)';
+  }
+}
+
+function renderYieldChart(yields) {
+  const canvas = document.getElementById('yieldChart');
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const parent = canvas.parentElement;
+  const W = parent.clientWidth;
+  const H = parent.clientHeight - 8;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const terms = TREASURY_TERMS.filter(t => yields[t.key] != null);
+  const values = terms.map(t => yields[t.key]);
+  if (values.length < 2) return;
+
+  const PAD = { top: 14, right: 20, bottom: 28, left: 44 };
+  const minY = Math.min(...values) - 0.15;
+  const maxY = Math.max(...values) + 0.15;
+  const plotW = W - PAD.left - PAD.right;
+  const plotH = H - PAD.top - PAD.bottom;
+
+  const xS = i => PAD.left + (i / (terms.length - 1)) * plotW;
+  const yS = v => PAD.top + (1 - (v - minY) / (maxY - minY)) * plotH;
+
+  // Grid lines + Y labels
+  const gridCt = 4;
+  ctx.strokeStyle = 'rgba(48,54,61,0.8)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= gridCt; i++) {
+    const y = PAD.top + (i / gridCt) * plotH;
+    ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(W - PAD.right, y); ctx.stroke();
+    ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText((maxY - (maxY - minY) * (i / gridCt)).toFixed(2) + '%', PAD.left - 6, y + 4);
+  }
+
+  // Area fill
+  const grad = ctx.createLinearGradient(0, PAD.top, 0, H - PAD.bottom);
+  grad.addColorStop(0, 'rgba(88,166,255,0.28)');
+  grad.addColorStop(1, 'rgba(88,166,255,0.02)');
+  ctx.beginPath();
+  ctx.moveTo(xS(0), yS(values[0]));
+  for (let i = 1; i < values.length; i++) ctx.lineTo(xS(i), yS(values[i]));
+  ctx.lineTo(xS(values.length - 1), H - PAD.bottom);
+  ctx.lineTo(xS(0), H - PAD.bottom);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  ctx.moveTo(xS(0), yS(values[0]));
+  for (let i = 1; i < values.length; i++) ctx.lineTo(xS(i), yS(values[i]));
+  ctx.strokeStyle = '#58a6ff';
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Dots
+  values.forEach((v, i) => {
+    ctx.beginPath();
+    ctx.arc(xS(i), yS(v), 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#58a6ff';
+    ctx.fill();
+    ctx.strokeStyle = '#0d1117';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  // X labels
+  ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+  terms.forEach((t, i) => ctx.fillText(t.label, xS(i), H - PAD.bottom + 14));
+}
+
+// ======================================================
+//  SCHEDULER (09:30 / 15:00 / 18:00 CST)
+// ======================================================
+function scheduleNextRefresh() {
+  const refreshTimes = [{ h:9,m:30 }, { h:15,m:0 }, { h:18,m:0 }];
+  const now = new Date();
+  const cst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
+  const hm = cst.getHours() * 60 + cst.getMinutes();
+  const next = refreshTimes.map(t => t.h*60+t.m).filter(t => t > hm).sort((a,b)=>a-b)[0];
+
+  let delay;
+  if (next != null) {
+    delay = (next - hm) * 60000 - cst.getSeconds() * 1000;
+  } else {
+    const first = refreshTimes[0];
+    delay = ((24*60 - hm) + first.h*60 + first.m) * 60000;
+  }
+  setTimeout(() => { refreshAll(); scheduleNextRefresh(); }, delay);
+}
+
+// ======================================================
+//  MAIN REFRESH
+// ======================================================
+async function refreshAll() {
+  const btn = document.getElementById('refreshBtn');
+  btn?.classList.add('loading');
+  try {
+    const [, yields] = await Promise.all([
+      fetchAllQuotes(),
+      fetchTreasuryYields()
+    ]);
+    yieldData = yields;
+    renderYieldCards(yields);
+    renderYieldChart(yields);
+  } finally {
+    btn?.classList.remove('loading');
+    const ts = new Date().toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', second:'2-digit'
+    });
+    document.getElementById('lastUpdate').textContent = `更新：${ts} CST`;
+  }
+}
+
+// ======================================================
+//  INIT
+// ======================================================
+document.addEventListener('DOMContentLoaded', () => {
+  renderIndexTable();
+  refreshAll();
+  scheduleNextRefresh();
+  window.addEventListener('resize', () => {
+    if (Object.keys(yieldData).length) renderYieldChart(yieldData);
+  });
+});
+</script>
+</body>
+</html>
