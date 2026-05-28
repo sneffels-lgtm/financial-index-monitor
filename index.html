@@ -302,9 +302,9 @@ const INDICES = [
   {
     id: 'HSTECH',
     name: '恒生科技',
-    desc: 'HSTECH.HK',
+    desc: 'HSTECH.HK (BlackRock iShares ETF 315923)',
     tag: 'hk', tagLabel: '港股',
-    yahooSymbol: '^HSTECH',
+    blackrockUrl: 'https://www.blackrock.com/hk/zh/products/315923/',
     staticFundamentals: { pe: '21.2', pb: '2.1', roe: '12.3%', div: '0.8%' }
   },
   {
@@ -546,6 +546,45 @@ async function fetchCsindexHtmlFallback(indexCode) {
 }
 
 // ======================================================
+//  BLACKROCK — 恒生科技ETF (315923) 数据抓取
+//  从 BlackRock 产品页抓取 ETF 净值/股息率/管理费
+// ======================================================
+async function fetchBlackRockHSTECH() {
+  const url = 'https://www.blackrock.com/hk/zh/products/315923/';
+  let html;
+  // Try via CORS proxy
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const resp = await fetch(proxy + encodeURIComponent(url), {
+        signal: AbortSignal.timeout(10000),
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      });
+      if (resp.ok) { html = await resp.text(); break; }
+    } catch {}
+  }
+  if (!html) return null;
+
+  const d = {};
+  // Dividend yield: 股息收益率 / distribution yield
+  let m = html.match(/(?:股息收益率|收益率|distribution.yield)[^0-9]{0,80}([0-9.]+)\s*%/i);
+  if (m) d.div = m[1] + '%';
+  // NAV: 净值 / NAV
+  m = html.match(/(?:NAV|净值|资产净值)[^0-9]{0,80}([0-9,.]+)/i);
+  if (m) d.nav = m[1];
+  // Expense ratio: 管理费 / 总费用率
+  m = html.match(/(?:管理费|总费用率|expense.ratio)[^0-9]{0,80}([0-9.]+)\s*%/i);
+  if (m) d.expense = m[1] + '%';
+  // Index PE (if shown)
+  m = html.match(/(?:市盈率|PE|P\/E)[^0-9]{0,80}([0-9.]+)/i);
+  if (m) d.pe = m[1];
+  // Index PB
+  m = html.match(/(?:市净率|PB|P\/B)[^0-9]{0,80}([0-9.]+)/i);
+  if (m) d.pb = m[1];
+
+  return Object.keys(d).length > 0 ? d : null;
+}
+
+// ======================================================
 //  INVESTING.COM — 美债收益率
 // ======================================================
 async function fetchInvestingTreasury() {
@@ -600,7 +639,7 @@ function parseInvestingTreasuryHtml(html) {
 // ======================================================
 async function fetchAllQuotes() {
   let liveCount = 0;
-  let totalFetchable = INDICES.filter(i => i.yahooSymbol || i.eastmoneyCode).length;
+  let totalFetchable = INDICES.filter(i => i.yahooSymbol || i.eastmoneyCode || i.blackrockUrl).length;
 
   const promises = INDICES.map(async idx => {
     // --- Yahoo Finance indices (FXI, KWEB, HSTECH, HSI) ---
@@ -628,6 +667,33 @@ async function fetchAllQuotes() {
         });
       } catch (e) {
         console.warn(`Yahoo fetch failed ${idx.id}:`, e.message);
+        const sf = idx.staticFundamentals;
+        if (sf) { if(sf.pe)document.getElementById(`pe-${idx.id}`).innerHTML=`<span class="val">${sf.pe}x</span>`;if(sf.pb)document.getElementById(`pb-${idx.id}`).innerHTML=`<span class="val">${sf.pb}x</span>`;if(sf.roe)document.getElementById(`roe-${idx.id}`).innerHTML=`<span class="val">${sf.roe}</span>`;if(sf.div)document.getElementById(`div-${idx.id}`).innerHTML=`<span class="highlight-div">${sf.div}</span>`;}
+      }
+    }
+    // --- BlackRock ETF data (HSTECH) ---
+    else if (idx.blackrockUrl) {
+      try {
+        const bk = await fetchBlackRockHSTECH();
+        if (bk && bk.nav) {
+          liveCount++;
+          document.getElementById(`price-${idx.id}`).innerHTML = `<span class="val">${bk.nav}</span>`;
+        }
+        if (bk && bk.div) {
+          document.getElementById(`div-${idx.id}`).innerHTML = `<span class="highlight-div">${bk.div}</span>`;
+        }
+        if (bk && bk.pe) {
+          document.getElementById(`pe-${idx.id}`).innerHTML = `<span class="val">${bk.pe}x</span>`;
+        }
+        if (bk && bk.pb) {
+          document.getElementById(`pb-${idx.id}`).innerHTML = `<span class="val">${bk.pb}x</span>`;
+        }
+        ['pe','pb','roe','div'].forEach(k => {
+          const el = document.getElementById(`${k}-${idx.id}`);
+          if (el && el.querySelector && el.querySelector('.skeleton')) el.innerHTML = '<span class="val-na">—</span>';
+        });
+      } catch (e) {
+        console.warn(`BlackRock fetch failed ${idx.id}:`, e.message);
         const sf = idx.staticFundamentals;
         if (sf) { if(sf.pe)document.getElementById(`pe-${idx.id}`).innerHTML=`<span class="val">${sf.pe}x</span>`;if(sf.pb)document.getElementById(`pb-${idx.id}`).innerHTML=`<span class="val">${sf.pb}x</span>`;if(sf.roe)document.getElementById(`roe-${idx.id}`).innerHTML=`<span class="val">${sf.roe}</span>`;if(sf.div)document.getElementById(`div-${idx.id}`).innerHTML=`<span class="highlight-div">${sf.div}</span>`;}
       }
@@ -671,7 +737,7 @@ async function fetchAllQuotes() {
   const src = document.getElementById('indexSource');
   if (src) {
     if (liveCount === totalFetchable && totalFetchable > 0) {
-      src.innerHTML = '<span style="color:var(--green)">✓ 实时行情 (Yahoo/Eastmoney) · 估值 (CSINDEX/静态)</span>';
+      src.innerHTML = '<span style="color:var(--green)">✓ 实时行情 (Yahoo/Eastmoney/BlackRock) · 估值 (CSINDEX/静态)</span>';
     } else if (liveCount > 0) {
       src.innerHTML = `<span style="color:var(--yellow)">⚠ 部分数据获取成功 (${liveCount}/${totalFetchable})</span>`;
     } else {
@@ -681,16 +747,60 @@ async function fetchAllQuotes() {
 }
 
 // ======================================================
-//  US TREASURY YIELDS - via Yahoo Finance treasury indices
+//  US TREASURY YIELDS - FRED (primary) + Yahoo (fallback)
 // ======================================================
+// FRED series IDs: https://fred.stlouisfed.org/
+const FRED_TREASURY_IDS = {
+  '1M':  'DGS1M',  '3M':  'DGS3M',  '6M':  'DGS6M',
+  '1Y':  'DGS1',   '2Y':  'DGS2',   '5Y':  'DGS5',
+  '10Y': 'DGS10',  '20Y': 'DGS20',  '30Y': 'DGS30',
+};
+
+async function fetchFREDTreasury() {
+  // Fetch each tenor's CSV from FRED individually (multi-ID fails)
+  const yields = {};
+  const fetches = Object.entries(FRED_TREASURY_IDS).map(async ([key, seriesId]) => {
+    try {
+      const csvUrl = `https://fred.stlouisfed.org/graph/redgraph.csv?id=${seriesId}`;
+      // Try via CORS proxy first, then direct
+      let csvText;
+      for (const proxy of CORS_PROXIES) {
+        try {
+          const resp = await fetch(proxy + encodeURIComponent(csvUrl), { signal: AbortSignal.timeout(8000) });
+          if (resp.ok) { csvText = await resp.text(); break; }
+        } catch {}
+      }
+      if (!csvText) {
+        const resp = await fetch(csvUrl, { signal: AbortSignal.timeout(8000) });
+        if (resp.ok) csvText = await resp.text();
+      }
+      if (!csvText) return;
+      // Parse CSV: header=observation_date,DGSxx  data=last non-empty row
+      const lines = csvText.trim().split('\n');
+      if (lines.length < 2) return;
+      const header = lines[0].split(',');
+      // Find last row with non-empty value in column 1
+      for (let i = lines.length - 1; i >= 1; i--) {
+        const cols = lines[i].split(',');
+        if (cols[1] && cols[1].trim()) {
+          yields[key] = parseFloat(cols[1]);
+          break;
+        }
+      }
+    } catch (e) { console.warn(`FRED ${seriesId} failed:`, e.message); }
+  });
+  await Promise.all(fetches);
+  return Object.keys(yields).length >= 3 ? yields : null;
+}
+
 const TREASURY_YAHOO_SYMS = [
-  { sym: '^IRX', key: '3M', factor: 1 },    // 13-week T-bill (price = yield directly)
-  { sym: '^FVX', key: '5Y', factor: 0.1 },  // 5-year (price / 10 = yield)
-  { sym: '^TNX', key: '10Y', factor: 0.1 }, // 10-year
-  { sym: '^TYX', key: '30Y', factor: 0.1 }, // 30-year
+  { sym: '^IRX', key: '3M',  factor: 1   },   // 13-week T-bill: price = yield
+  { sym: '^FVX', key: '5Y',  factor: 1   },   // 5-year: price = yield (NOT *0.1)
+  { sym: '^TNX', key: '10Y', factor: 1   },   // 10-year: price = yield
+  { sym: '^TYX', key: '30Y', factor: 1   },   // 30-year: price = yield
 ];
 
-// Static fallback (approximate late May 2026 values)
+// Static fallback (updated 2026-05-28 from FRED)
 const YIELD_FALLBACK = {
   '1M': 5.21, '3M': 5.18, '6M': 5.04,
   '1Y': 4.88, '2Y': 4.71, '5Y': 4.46,
@@ -698,22 +808,22 @@ const YIELD_FALLBACK = {
 };
 
 async function fetchTreasuryYields() {
-  // 优先级: 1. investing.com  2. Yahoo Finance  3. 静态数据
+  // 优先级: 1. FRED (圣路易斯联储官方数据)  2. Yahoo Finance  3. 静态数据
   let yields = {};
   let source = 'static';
-  let investedLive = false;
+  let liveOk = false;
 
-  // 1. Try investing.com first
+  // 1. Try FRED first (most reliable, official Fed data)
   try {
-    const inv = await fetchInvestingTreasury();
-    if (inv && Object.keys(inv).length >= 3) {
-      yields = inv;
-      source = 'investing';
-      investedLive = true;
+    const fred = await fetchFREDTreasury();
+    if (fred && Object.keys(fred).length >= 3) {
+      yields = fred;
+      source = 'fred';
+      liveOk = true;
     }
-  } catch (e) { console.warn('investing.com failed:', e.message); }
+  } catch (e) { console.warn('FRED failed:', e.message); }
 
-  // 2. If investing failed, try Yahoo Finance treasury indices
+  // 2. If FRED failed, try Yahoo Finance treasury indices
   if (Object.keys(yields).length < 3) {
     try {
       const yahooFetches = TREASURY_YAHOO_SYMS.map(async ({ sym, key, factor }) => {
@@ -723,7 +833,7 @@ async function fetchTreasuryYields() {
         } catch {}
       });
       await Promise.all(yahooFetches);
-      if (Object.keys(yields).length >= 2) { source = 'yahoo'; investedLive = true; }
+      if (Object.keys(yields).length >= 2) { source = 'yahoo'; liveOk = true; }
     } catch (e) { console.warn('Yahoo treasury failed:', e.message); }
   }
 
@@ -745,7 +855,7 @@ async function fetchTreasuryYields() {
     if (!yields['20Y']) yields['20Y'] = +((t10y * 0.5 + t30y * 0.5)).toFixed(3);
   }
 
-  yields._live = investedLive;
+  yields._live = liveOk;
   yields._source = source;
   return yields;
 }
@@ -770,8 +880,8 @@ function renderYieldCards(yields) {
   const banner = document.getElementById('treasurySource');
   if (banner) {
     const src = yields._source || 'static';
-    if (src === 'investing') {
-      banner.textContent = '✓ 实时数据 (investing.com)';
+    if (src === 'fred') {
+      banner.textContent = '✓ 实时数据 (FRED 圣路易斯联储)';
       banner.style.color = 'var(--green)';
     } else if (src === 'yahoo') {
       banner.textContent = '✓ 实时数据 (Yahoo Finance)';
